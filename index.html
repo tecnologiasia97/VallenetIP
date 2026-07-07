@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VallenetIP · Verificador DNSBL</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+  </script>
+  <style>
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner { animation: spin 0.7s linear infinite; }
+    .fade-in { animation: fade 0.35s ease; }
+    @keyframes fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-slate-50 to-slate-200 dark:from-slate-950 dark:to-slate-900 text-slate-800 dark:text-slate-100 transition-colors">
+
+  <div class="max-w-3xl mx-auto px-4 py-10">
+
+    <!-- Header -->
+    <div class="flex items-center justify-between mb-8">
+      <div class="flex items-center gap-3">
+        <div class="h-11 w-11 rounded-xl bg-indigo-600 flex items-center justify-center text-white text-xl font-bold shadow-lg shadow-indigo-500/30">V</div>
+        <div>
+          <h1 class="text-2xl font-bold tracking-tight">VallenetIP</h1>
+          <p class="text-sm text-slate-500 dark:text-slate-400">Verificador de listas negras (DNSBL)</p>
+        </div>
+      </div>
+      <button id="themeBtn" class="h-10 w-10 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center justify-center" title="Cambiar tema">
+        <span id="themeIcon">🌙</span>
+      </button>
+    </div>
+
+    <!-- Card de búsqueda -->
+    <div class="bg-white dark:bg-slate-800/60 backdrop-blur rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 p-6">
+      <label class="block text-sm font-medium mb-2 text-slate-600 dark:text-slate-300">Dirección IP pública (IPv4)</label>
+      <div class="flex flex-col sm:flex-row gap-3">
+        <input
+          id="ipInput"
+          type="text"
+          inputmode="numeric"
+          placeholder="Ej: 1.2.3.4"
+          autocomplete="off"
+          class="flex-1 px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-lg"
+        />
+        <button
+          id="checkBtn"
+          class="px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[.98] text-white font-semibold shadow-lg shadow-indigo-500/30 transition flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          <span id="btnText">Verificar</span>
+          <span id="btnSpinner" class="hidden h-5 w-5 border-2 border-white/40 border-t-white rounded-full spinner"></span>
+        </button>
+      </div>
+      <p id="errorMsg" class="hidden mt-2 text-sm text-red-500 font-medium"></p>
+    </div>
+
+    <!-- Gestión de listas DNSBL -->
+    <div class="mt-6 bg-white dark:bg-slate-800/60 backdrop-blur rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+      <button id="listsToggle" class="w-full flex items-center justify-between px-6 py-4 hover:bg-slate-50 dark:hover:bg-slate-900/40 transition">
+        <span class="font-semibold flex items-center gap-2">
+          🗂️ Listas DNSBL consultadas
+          <span id="listsCount" class="text-xs font-normal text-slate-400 bg-slate-100 dark:bg-slate-700 px-2 py-0.5 rounded-full"></span>
+        </span>
+        <span id="listsChevron" class="text-slate-400 transition-transform">▼</span>
+      </button>
+      <div id="listsPanel" class="hidden border-t border-slate-200 dark:border-slate-700 p-5 space-y-4">
+        <!-- Formulario para añadir -->
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="newName" type="text" placeholder="Nombre (ej: DroneBL)"
+            class="flex-1 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm" />
+          <input id="newZone" type="text" placeholder="Zona (ej: dnsbl.dronebl.org)"
+            class="flex-1 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-mono" />
+          <button id="addListBtn"
+            class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition whitespace-nowrap">+ Añadir</button>
+        </div>
+        <p id="listErrorMsg" class="hidden text-sm text-red-500 font-medium"></p>
+        <!-- Listado actual -->
+        <div id="listsContainer" class="space-y-2"></div>
+      </div>
+    </div>
+
+    <!-- Resumen -->
+    <div id="summary" class="hidden mt-6 fade-in"></div>
+
+    <!-- Resultados -->
+    <div id="resultsWrap" class="hidden mt-6 fade-in">
+      <div class="bg-white dark:bg-slate-800/60 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-100 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 uppercase text-xs tracking-wide">
+            <tr>
+              <th class="text-left px-5 py-3 font-semibold">Lista</th>
+              <th class="text-left px-5 py-3 font-semibold">Estado</th>
+              <th class="text-right px-5 py-3 font-semibold">Tiempo</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody" class="divide-y divide-slate-100 dark:divide-slate-700/60"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <p class="text-center text-xs text-slate-400 dark:text-slate-600 mt-10">
+      VallenetIP · consultas DNSBL asíncronas · uso local
+    </p>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const ipInput = $('ipInput');
+    const checkBtn = $('checkBtn');
+    const errorMsg = $('errorMsg');
+
+    // --- Tema claro / oscuro ---
+    const themeBtn = $('themeBtn');
+    themeBtn.addEventListener('click', () => {
+      const html = document.documentElement;
+      html.classList.toggle('dark');
+      $('themeIcon').textContent = html.classList.contains('dark') ? '🌙' : '☀️';
+    });
+
+    // --- Validación IPv4 ---
+    const IPV4_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+
+    function setLoading(loading) {
+      checkBtn.disabled = loading;
+      $('btnSpinner').classList.toggle('hidden', !loading);
+      $('btnText').textContent = loading ? 'Consultando...' : 'Verificar';
+    }
+
+    function showError(msg) {
+      errorMsg.textContent = msg;
+      errorMsg.classList.remove('hidden');
+    }
+    function clearError() { errorMsg.classList.add('hidden'); }
+
+    function badge(status) {
+      if (status === 'listed')
+        return '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400">● En lista negra</span>';
+      if (status === 'clean')
+        return '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">● Limpia</span>';
+      return '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">● Error</span>';
+    }
+
+    function renderSummary(s) {
+      const blacklisted = s.is_blacklisted;
+      const color = blacklisted
+        ? 'from-red-500 to-rose-600'
+        : 'from-emerald-500 to-green-600';
+      const title = blacklisted ? 'IP EN LISTA NEGRA' : 'IP LIMPIA';
+      const icon = blacklisted ? '⚠️' : '✅';
+      $('summary').innerHTML = `
+        <div class="rounded-2xl p-5 text-white bg-gradient-to-r ${color} shadow-xl flex items-center justify-between flex-wrap gap-3">
+          <div class="flex items-center gap-3">
+            <div class="text-3xl">${icon}</div>
+            <div>
+              <div class="text-lg font-bold">${title}</div>
+              <div class="text-white/80 text-sm font-mono">${s.ip} → ${s.reversed}</div>
+            </div>
+          </div>
+          <div class="text-right text-sm">
+            <div><b>${s.listed_count}</b>/${s.total_lists} listas · ${s.error_count} errores</div>
+            <div class="text-white/80">${s.total_ms} ms totales</div>
+          </div>
+        </div>`;
+      $('summary').classList.remove('hidden');
+    }
+
+    function renderResults(results) {
+      const body = $('resultsBody');
+      body.innerHTML = results.map(r => `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-900/40">
+          <td class="px-5 py-3">
+            <div class="font-medium">${r.list}</div>
+            <div class="text-xs text-slate-400 font-mono">${r.zone}</div>
+          </td>
+          <td class="px-5 py-3">
+            ${badge(r.status)}
+            <div class="text-xs text-slate-400 mt-1">${r.detail}${r.return_codes.length ? ' · ' + r.return_codes.join(', ') : ''}</div>
+          </td>
+          <td class="px-5 py-3 text-right font-mono text-slate-500 dark:text-slate-400">${r.response_ms} ms</td>
+        </tr>`).join('');
+      $('resultsWrap').classList.remove('hidden');
+    }
+
+    async function check() {
+      clearError();
+      const ip = ipInput.value.trim();
+      if (!IPV4_RE.test(ip)) {
+        showError('Formato de IPv4 inválido. Ejemplo válido: 8.8.8.8');
+        return;
+      }
+      setLoading(true);
+      $('summary').classList.add('hidden');
+      $('resultsWrap').classList.add('hidden');
+      try {
+        const res = await fetch(`/api/v1/check?ip=${encodeURIComponent(ip)}`);
+        const data = await res.json();
+        if (!res.ok) {
+          showError(data.error || 'Error en la consulta');
+          return;
+        }
+        renderSummary(data.summary);
+        renderResults(data.results);
+      } catch (e) {
+        showError('No se pudo conectar con el servidor: ' + e.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    checkBtn.addEventListener('click', check);
+    ipInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') check(); });
+
+    // --- Gestión de listas DNSBL ---
+    const listsPanel = $('listsPanel');
+    $('listsToggle').addEventListener('click', () => {
+      const hidden = listsPanel.classList.toggle('hidden');
+      $('listsChevron').style.transform = hidden ? '' : 'rotate(180deg)';
+    });
+
+    function showListError(msg) {
+      const el = $('listErrorMsg');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+    function clearListError() { $('listErrorMsg').classList.add('hidden'); }
+
+    function renderLists(lists) {
+      $('listsCount').textContent = lists.length + (lists.length === 1 ? ' lista' : ' listas');
+      $('listsContainer').innerHTML = lists.map(l => `
+        <div class="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700">
+          <div>
+            <span class="font-medium text-sm">${l.name}</span>
+            <span class="text-xs text-slate-400 font-mono ml-2">${l.zone}</span>
+          </div>
+          <button data-zone="${l.zone}" class="del-list text-slate-400 hover:text-red-500 transition text-lg leading-none px-2" title="Eliminar">×</button>
+        </div>`).join('') || '<p class="text-sm text-slate-400">No hay listas configuradas.</p>';
+      document.querySelectorAll('.del-list').forEach(btn => {
+        btn.addEventListener('click', () => deleteList(btn.dataset.zone));
+      });
+    }
+
+    async function loadLists() {
+      try {
+        const res = await fetch('/api/v1/lists');
+        const data = await res.json();
+        renderLists(data.lists || []);
+      } catch (e) { /* silencioso al cargar */ }
+    }
+
+    async function addList() {
+      clearListError();
+      const name = $('newName').value.trim();
+      const zone = $('newZone').value.trim();
+      if (!name || !zone) { showListError('Nombre y zona son obligatorios.'); return; }
+      try {
+        const res = await fetch('/api/v1/lists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, zone }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showListError(data.error || (data.detail && data.detail[0]?.msg) || 'Error al añadir');
+          return;
+        }
+        $('newName').value = ''; $('newZone').value = '';
+        renderLists(data.lists);
+      } catch (e) { showListError('Error de conexión: ' + e.message); }
+    }
+
+    async function deleteList(zone) {
+      try {
+        const res = await fetch('/api/v1/lists?zone=' + encodeURIComponent(zone), { method: 'DELETE' });
+        const data = await res.json();
+        if (res.ok) renderLists(data.lists);
+      } catch (e) { /* noop */ }
+    }
+
+    $('addListBtn').addEventListener('click', addList);
+    $('newZone').addEventListener('keydown', (e) => { if (e.key === 'Enter') addList(); });
+
+    loadLists();
+  </script>
+</body>
+</html>
